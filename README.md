@@ -38,8 +38,8 @@ Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(
 - `fetch("/api/...", { headers: { "X-XSRF-TOKEN": <cookie> } })` for writes. No tokens, no CORS.
 - The agent: `POST /api/agent/conversations` (and `/messages`, `/decision`) with the CSRF header;
   `new EventSource("/api/agent/conversations/<id>/stream?after=<n>")` for the reply. The person's
-  token must carry the agent's audience and its `agent:run` scope: add the scope to `BFF_SCOPES`
-  and an audience mapper for the agent's client in the realm.
+  token carries the agent's audience when the design's Access section says this BFF calls the
+  agent: the product's realm then adds it, with the person's permissions for the agent.
 
 ## For the mobile apps (`template-mobile`)
 
@@ -97,11 +97,11 @@ limits apply: at most 20 event names, lowercase, each count at most 120.
 ## Settings
 
 `BFF_ISSUER` (`https://id.<domain>/realms/<product>`), `BFF_CLIENT_ID`, `BFF_CLIENT_SECRET`,
-`BFF_SCOPES` (`openid,profile` plus the product's API scopes), `BFF_ORIGINS`, `REDIS_URL`,
-`API_URL`, `AGENT_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (the product's
-API audience; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`.
-`API_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (the product's
-API audience; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`,
+`BFF_SCOPES` (`openid,profile`: the realm adds the audiences of the APIs this BFF calls), `BFF_ORIGINS`, `REDIS_URL`,
+`API_URL`, `AGENT_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (this BFF's
+client, e.g. `emr-bff`, which the realm adds to the mobile apps' tokens; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`.
+`API_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (this BFF's
+client, e.g. `emr-bff`, which the realm adds to the mobile apps' tokens; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`,
 `BFF_RATE_PER_SECOND`, `BFF_RATE_BURST`, `BFF_CONNECT_TIMEOUT_MS`, `BFF_RESPONSE_TIMEOUT`, and the
 audit trail's `AUDIT_SINK`, `AUDIT_KAFKA_BOOTSTRAP`, `AUDIT_TOPIC`, `PRODUCT`, `DATA_CLASS` (extra
 Kafka settings under `app.audit.kafka`).

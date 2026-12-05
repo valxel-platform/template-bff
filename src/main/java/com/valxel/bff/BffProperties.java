@@ -25,7 +25,8 @@ public record BffProperties(List<String> origins, String afterLogin, String afte
     /**
      * app.bff.mobile.*
      *
-     * @param audience the audience mobile tokens must carry: the product's API (e.g. emr-api). Empty:
+     * @param audience the audience mobile tokens must carry: this BFF's client in the realm (e.g. emr-bff), which
+     *     the realm adds to the mobile app's tokens with the APIs it calls. Empty:
      *     the product has no mobile app and {@code /mobile/**} refuses everything.
      * @param minVersion the oldest app version still supported (e.g. 1.4.0); older versions are
      *     answered 426 so the app asks the person to update. Empty: any version.
