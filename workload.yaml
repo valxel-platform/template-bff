@@ -32,9 +32,9 @@ configurations:
       value: https://id.example.com/realms/template   # the product's Keycloak realm
     - name: BFF_CLIENT_ID
       value: template-bff
-    - name: BFF_CLIENT_SECRET
+    - name: BFF_CLIENT_SECRET   # the realm's client for this BFF (the product's keycloak-realm Resource)
       valueFrom:
-        secretKeyRef: { name: template-bff-oidc, key: client-secret }
+        secretKeyRef: { name: template-bff-keycloak, key: clientSecret }
     - name: REDIS_URL
       valueFrom:
         secretKeyRef: { name: template-bff-redis, key: url }   # rediss:// in deployed environments
