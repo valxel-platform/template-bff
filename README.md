@@ -21,6 +21,7 @@ Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(
 | Limits | Per person, across replicas (Redis): `BFF_RATE_PER_SECOND` (20) with bursts of `BFF_RATE_BURST` (40) on `/api/**` and `/mobile/api/**`, then 429. Services must connect within `BFF_CONNECT_TIMEOUT_MS` (2000) and answer within `BFF_RESPONSE_TIMEOUT` (30s), or the caller gets 504 |
 | Session cookie | `__Host-SESSION`: HttpOnly, Secure, SameSite=Strict, Path=/, no Domain. A new session id at sign-in |
 | API calls | `/api/**` is proxied to the services with the person's access token (`TokenRelay`), refreshed when it expires; the session cookie is removed. Signed-out callers get 401, never a redirect |
+| Live updates | `/api/realtime/**` is proxied to the product's real-time gateway (`REALTIME_URL`, `template-realtime`) as the person, rewritten to its `/api/v1/...`: `/api/realtime/stream?channels=orders` streams Server-Sent Events straight through. The gateway ends a stream when the relayed token expires; the browser's `EventSource` reconnects here and gets a refreshed token |
 | The agent | `/api/agent/**` is proxied to the product's agent (`AGENT_URL`, `template-agent`) like the API: the person's token relayed, `/api/agent` stripped. Its conversations' replies (Server-Sent Events) stream straight through, unbuffered and without a response timeout; writes need the CSRF token like any other |
 | Pages | Everything else is proxied to the web component, without cookies. One origin: no CORS |
 | Cross-site writes | Refused three ways: SameSite=Strict, a CSRF token (`XSRF-TOKEN` cookie → `X-XSRF-TOKEN` header) on every write, and an Origin check (`BFF_ORIGINS`) |
@@ -98,7 +99,7 @@ limits apply: at most 20 event names, lowercase, each count at most 120.
 
 `BFF_ISSUER` (`https://id.<domain>/realms/<product>`), `BFF_CLIENT_ID`, `BFF_CLIENT_SECRET`,
 `BFF_SCOPES` (`openid,profile`: the realm adds the audiences of the APIs this BFF calls), `BFF_ORIGINS`, `REDIS_URL`,
-`API_URL`, `AGENT_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (this BFF's
+`API_URL`, `AGENT_URL`, `REALTIME_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (this BFF's
 client, e.g. `emr-bff`, which the realm adds to the mobile apps' tokens; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`.
 `API_URL`, `WEB_URL`, `BFF_SESSION_TIMEOUT` (default 30m), `BFF_MOBILE_AUDIENCE` (this BFF's
 client, e.g. `emr-bff`, which the realm adds to the mobile apps' tokens; empty: no mobile app, `/mobile/**` refuses everything), `BFF_MOBILE_MIN_VERSION`,

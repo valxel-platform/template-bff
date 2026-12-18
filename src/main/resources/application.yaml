@@ -53,6 +53,23 @@ spring:
                   args:
                     redis-rate-limiter.replenishRate: ${BFF_RATE_PER_SECOND:20}
                     redis-rate-limiter.burstCapacity: ${BFF_RATE_BURST:40}
+            # The product's live updates (template-realtime): /api/realtime/stream?channels=... becomes
+            # the gateway's /api/v1/stream, as the person. Server-Sent Events stream straight through,
+            # like the agent's; the gateway ends a stream when the relayed token expires, and the
+            # browser's EventSource reconnects here, which refreshes the token. Before the api route.
+            - id: realtime
+              uri: ${REALTIME_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/realtime/**
+              filters:
+                - RewritePath=/api/realtime/?(?<rest>.*), /api/v1/$\{rest}
+                - SaveSession
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${BFF_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${BFF_RATE_BURST:40}
             # The product's API: the person's access token relayed (and refreshed), the session
             # cookie removed. One route per service in a real product, e.g. Path=/api/v1/patients/**.
             - id: api

@@ -26,6 +26,11 @@ dependencies:
       visibility: project
       envBindings:
         address: AGENT_URL
+    - component: template-realtime  # the product's live updates, if it has them (/api/realtime/**)
+      name: api
+      visibility: project
+      envBindings:
+        address: REALTIME_URL
 configurations:
   env:
     - name: BFF_ISSUER
