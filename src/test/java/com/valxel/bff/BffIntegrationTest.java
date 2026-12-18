@@ -103,6 +103,7 @@ class BffIntegrationTest {
         // Lists don't merge across property sources, so set the routes' placeholders, not the routes.
         r.add("API_URL", () -> backendUrl);
         r.add("AGENT_URL", () -> "http://localhost:" + agent.getAddress().getPort());
+        r.add("REALTIME_URL", () -> "http://localhost:" + agent.getAddress().getPort()); // the same stub: it streams
         r.add("WEB_URL", () -> backendUrl);
         r.add("management.server.port", () -> "0");
         r.add("app.bff.mobile.audience", () -> "example-api");
@@ -173,6 +174,22 @@ class BffIntegrationTest {
                 .expectStatus().isOk().expectBody().returnResult().getResponseBody(), StandardCharsets.UTF_8);
         assertThat(me).contains("\"authenticated\":true").contains("\"sub\":\"user-1\"")
                 .doesNotContain("access-1").doesNotContain("refresh-1");
+    }
+
+    @Test
+    void liveUpdatesStreamThroughToTheGatewaysStreamAsThePerson() {
+        String session = signIn();
+        List<String> lines = client().get().uri("/api/realtime/stream?channels=orders")
+                .cookie("__Host-SESSION", session).accept(org.springframework.http.MediaType.TEXT_EVENT_STREAM)
+                .exchange().expectStatus().isOk()
+                .returnResult(String.class).getResponseBody()
+                .collectList().block(java.time.Duration.ofSeconds(15));
+        assertThat(lines).anyMatch(l -> l.contains("Hel"));
+        Map<String, String> call = agentCalls.getLast();
+        assertThat(call.get("path")).isEqualTo("/api/v1/stream"); // /api/realtime/stream rewritten
+        assertThat(call.get("authorization")).isEqualTo("Bearer access-1");
+        assertThat(call.get("cookie")).isEqualTo("null");
+        client().get().uri("/api/realtime/stream?channels=orders").exchange().expectStatus().isUnauthorized();
     }
 
     @Test
