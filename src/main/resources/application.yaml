@@ -48,11 +48,7 @@ spring:
                 - StripPrefix=2
                 - SaveSession
                 - RemoveRequestHeader=Authorization
-                - RemoveRequestHeader=Authorization
-                - RemoveRequestHeader=Authorization
                 - TokenRelay=
-                - DestinationToken=${BFF_API_AUDIENCE:unconfigured}
-                - DestinationToken=${BFF_REALTIME_AUDIENCE:unconfigured}
                 - DestinationToken=${BFF_AGENT_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 # Per person (the token's subject), across every replica (Redis): 429 past it.
@@ -71,7 +67,9 @@ spring:
               filters:
                 - RewritePath=/api/realtime/?(?<rest>.*), /api/v1/$\{rest}
                 - SaveSession
+                - RemoveRequestHeader=Authorization
                 - TokenRelay=
+                - DestinationToken=${BFF_REALTIME_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 - name: RequestRateLimiter
                   args:
@@ -85,7 +83,9 @@ spring:
                 - Path=/api/**
               filters:
                 - SaveSession
+                - RemoveRequestHeader=Authorization
                 - TokenRelay=
+                - DestinationToken=${BFF_API_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 - name: RequestRateLimiter
                   args:
