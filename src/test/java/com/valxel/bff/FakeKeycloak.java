@@ -15,7 +15,7 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -26,8 +26,9 @@ final class FakeKeycloak {
 
     final HttpServer server;
     final RSAKey key;
-    final List<Map<String, String>> tokenRequests = new ArrayList<>();
-    final List<String> tokenAuth = new ArrayList<>();
+    final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
+    final List<String> tokenAuth = new CopyOnWriteArrayList<>();
+    volatile boolean wrongAudience;
     volatile String nonce = "";
 
     FakeKeycloak() throws Exception {
@@ -65,6 +66,14 @@ final class FakeKeycloak {
         tokenRequests.add(form);
         tokenAuth.add(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
         try {
+            if ("urn:ietf:params:oauth:grant-type:token-exchange".equals(form.get("grant_type"))) {
+                String audience = wrongAudience ? "unrelated" : form.get("audience");
+                json(ex, """
+                        {"access_token":"%s","token_type":"Bearer","expires_in":300,
+                         "issued_token_type":"urn:ietf:params:oauth:token-type:access_token"}"""
+                        .formatted(accessToken(audience, 300)));
+                return;
+            }
             Instant now = Instant.now();
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .issuer(issuer()).subject("user-1").audience("template-bff")

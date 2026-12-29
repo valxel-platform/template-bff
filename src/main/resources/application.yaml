@@ -12,7 +12,7 @@ spring:
             client-secret: ${BFF_CLIENT_SECRET:}
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
-            # openid for sign-in. The realm adds the audiences of the APIs this BFF relays to (the
+            # openid for sign-in. Exchange for one approved destination per request (the
             # design's Access section), and each API checks its own permissions in the token.
             scope: ${BFF_SCOPES:openid,profile}
         provider:
@@ -28,13 +28,14 @@ spring:
             response-timeout: ${BFF_RESPONSE_TIMEOUT:30s}
           routes:
             # The product's mobile apps: the app's own bearer token (checked by MobileSecurityConfig)
-            # passed on as it is, /mobile stripped, cookies removed.
+            # exchanged for the API, /mobile stripped, cookies removed.
             - id: mobile
               uri: ${API_URL:http://localhost:8080}
               predicates:
                 - Path=/mobile/api/**
               filters:
                 - StripPrefix=1
+                - DestinationToken=${BFF_API_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
             # The product's agent (template-agent): conversations and runs, as the person, with
             # /api/agent stripped. Its replies stream (Server-Sent Events) straight through: the
@@ -46,7 +47,9 @@ spring:
               filters:
                 - StripPrefix=2
                 - SaveSession
+                - RemoveRequestHeader=Authorization
                 - TokenRelay=
+                - DestinationToken=${BFF_AGENT_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 # Per person (the token's subject), across every replica (Redis): 429 past it.
                 - name: RequestRateLimiter
@@ -64,13 +67,15 @@ spring:
               filters:
                 - RewritePath=/api/realtime/?(?<rest>.*), /api/v1/$\{rest}
                 - SaveSession
+                - RemoveRequestHeader=Authorization
                 - TokenRelay=
+                - DestinationToken=${BFF_REALTIME_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 - name: RequestRateLimiter
                   args:
                     redis-rate-limiter.replenishRate: ${BFF_RATE_PER_SECOND:20}
                     redis-rate-limiter.burstCapacity: ${BFF_RATE_BURST:40}
-            # The product's API: the person's access token relayed (and refreshed), the session
+            # The product's API: the person's destination token, the session
             # cookie removed. One route per service in a real product, e.g. Path=/api/v1/patients/**.
             - id: api
               uri: ${API_URL:http://localhost:8080}
@@ -78,7 +83,9 @@ spring:
                 - Path=/api/**
               filters:
                 - SaveSession
+                - RemoveRequestHeader=Authorization
                 - TokenRelay=
+                - DestinationToken=${BFF_API_AUDIENCE:unconfigured}
                 - RemoveRequestHeader=Cookie
                 - name: RequestRateLimiter
                   args:
