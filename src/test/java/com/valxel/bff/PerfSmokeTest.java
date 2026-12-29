@@ -65,6 +65,9 @@ class PerfSmokeTest {
         String backendUrl = "http://localhost:" + backend.getAddress().getPort();
         r.add("spring.security.oauth2.client.provider.keycloak.issuer-uri", keycloak::issuer);
         r.add("spring.security.oauth2.client.registration.keycloak.client-secret", () -> "bff-secret");
+        r.add("BFF_AGENT_AUDIENCE", () -> "emr-agent");
+        r.add("BFF_REALTIME_AUDIENCE", () -> "emr-realtime");
+        r.add("BFF_API_AUDIENCE", () -> "emr-api");
         r.add("API_URL", () -> backendUrl);
         r.add("WEB_URL", () -> backendUrl);
         r.add("management.server.port", () -> "0");

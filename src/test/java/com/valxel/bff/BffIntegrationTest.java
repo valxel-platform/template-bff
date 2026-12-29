@@ -101,6 +101,9 @@ class BffIntegrationTest {
         r.add("spring.security.oauth2.client.provider.keycloak.issuer-uri", keycloak::issuer);
         r.add("spring.security.oauth2.client.registration.keycloak.client-secret", () -> "bff-secret");
         // Lists don't merge across property sources, so set the routes' placeholders, not the routes.
+        r.add("BFF_AGENT_AUDIENCE", () -> "emr-agent");
+        r.add("BFF_REALTIME_AUDIENCE", () -> "emr-realtime");
+        r.add("BFF_API_AUDIENCE", () -> "emr-api");
         r.add("API_URL", () -> backendUrl);
         r.add("AGENT_URL", () -> "http://localhost:" + agent.getAddress().getPort());
         r.add("REALTIME_URL", () -> "http://localhost:" + agent.getAddress().getPort()); // the same stub: it streams
@@ -161,13 +164,41 @@ class BffIntegrationTest {
         assertThat(keycloak.tokenAuth.getLast()).startsWith("Basic ");
     }
 
+    private static void assertDestination(Map<String, String> call, String audience) {
+        try {
+            String header = call.get("authorization");
+            assertThat(header).startsWith("Bearer ");
+            var jwt = com.nimbusds.jwt.SignedJWT.parse(header.substring(7)).getJWTClaimsSet();
+            assertThat(jwt.getAudience()).containsExactly(audience);
+            assertThat(jwt.getSubject()).isEqualTo("user-1");
+            assertThat(keycloak.tokenRequests.getLast()).containsEntry("audience", audience);
+        } catch (java.text.ParseException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void wrongDestinationStopsBeforeProxying() {
+        String session = signIn();
+        int before = apiCalls.size();
+        keycloak.wrongAudience = true;
+        try {
+            client().get().uri("/api/v1/greetings").cookie("__Host-SESSION", session)
+                    .header("Authorization", "Bearer ignored").exchange().expectStatus().isEqualTo(502);
+            assertThat(apiCalls).hasSize(before);
+            assertThat(keycloak.tokenRequests.getLast()).containsEntry("subject_token", "access-1");
+        } finally {
+            keycloak.wrongAudience = false;
+        }
+    }
+
     @Test
     void thePersonsTokenGoesToTheApiNeverToTheBrowser() {
         String session = signIn();
         client().get().uri("/api/v1/greetings?name=Ada").cookie("__Host-SESSION", session).exchange()
                 .expectStatus().isOk().expectBody().jsonPath("$.message").isEqualTo("Hello");
         Map<String, String> call = apiCalls.stream().filter(c -> c.get("path").equals("/api/v1/greetings")).reduce((a, b) -> b).orElseThrow();
-        assertThat(call.get("authorization")).isEqualTo("Bearer access-1");
+        assertDestination(call, "emr-api");
         assertThat(call.get("cookie")).isEqualTo("null"); // the session cookie stays at the edge
 
         String me = new String(client().get().uri("/auth/me").cookie("__Host-SESSION", session).exchange()
@@ -187,7 +218,7 @@ class BffIntegrationTest {
         assertThat(lines).anyMatch(l -> l.contains("Hel"));
         Map<String, String> call = agentCalls.getLast();
         assertThat(call.get("path")).isEqualTo("/api/v1/stream"); // /api/realtime/stream rewritten
-        assertThat(call.get("authorization")).isEqualTo("Bearer access-1");
+        assertDestination(call, "emr-realtime");
         assertThat(call.get("cookie")).isEqualTo("null");
         client().get().uri("/api/realtime/stream?channels=orders").exchange().expectStatus().isUnauthorized();
     }
@@ -209,7 +240,7 @@ class BffIntegrationTest {
         assertThat(streamedBeforeTheEnd).as("the first event arrived before the stream ended").isTrue();
         Map<String, String> call = agentCalls.getLast();
         assertThat(call.get("path")).isEqualTo("/conversations/conv-1/stream"); // /api/agent stripped
-        assertThat(call.get("authorization")).isEqualTo("Bearer access-1");
+        assertDestination(call, "emr-agent");
         assertThat(call.get("cookie")).isEqualTo("null");
         client().get().uri("/api/agent/conversations").exchange().expectStatus().isUnauthorized();
     }
@@ -255,14 +286,15 @@ class BffIntegrationTest {
     }
 
     @Test
-    void mobileAppsSendTheirOwnTokenWhichGoesOnToTheApi() throws Exception {
+    void mobileTokensAreExchangedForTheApi() throws Exception {
         String token = keycloak.accessToken("example-api", 300);
         EntityExchangeResult<byte[]> res = client().get().uri("/mobile/api/v1/greetings?name=Ada")
                 .header("Authorization", "Bearer " + token).header("X-App-Version", "1.2.0")
                 .cookie("__Host-SESSION", "x").exchange()
                 .expectStatus().isOk().expectBody().jsonPath("$.message").isEqualTo("Hello").returnResult();
-        Map<String, String> call = apiCalls.stream().filter(c -> c.get("path").equals("/api/v1/greetings")
-                && c.get("authorization").equals("Bearer " + token)).findFirst().orElseThrow();
+        Map<String, String> call = apiCalls.stream().filter(c -> c.get("path").equals("/api/v1/greetings")).reduce((a, b) -> b).orElseThrow();
+        assertDestination(call, "emr-api");
+        assertThat(keycloak.tokenRequests.getLast()).containsEntry("subject_token", token);
         assertThat(call.get("cookie")).isEqualTo("null");
         assertThat(res.getResponseCookies()).doesNotContainKey("__Host-SESSION"); // no session for apps
 

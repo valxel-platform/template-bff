@@ -8,7 +8,7 @@ their own tokens.
 ```
 Browser ──(__Host-SESSION cookie only)──> BFF ──(person's access token)──> services (/api/**)
                                            └──────────(no cookies)───────> web app pages (/**)
-Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(same token)──> services
+Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(API token)──> services
 ```
 
 ## What you get
@@ -20,13 +20,13 @@ Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(
 | Sign-in audit | Sign-ins, failed sign-ins (with the OAuth error code) and sign-outs go to the product's audit trail (`valxel.audit.v1`, `AUDIT_SINK=kafka`), by person id, never name or token; sent without waiting, so an audit outage never blocks signing in. PHI and payments products must use TLS to Kafka |
 | Limits | Per person, across replicas (Redis): `BFF_RATE_PER_SECOND` (20) with bursts of `BFF_RATE_BURST` (40) on `/api/**` and `/mobile/api/**`, then 429. Services must connect within `BFF_CONNECT_TIMEOUT_MS` (2000) and answer within `BFF_RESPONSE_TIMEOUT` (30s), or the caller gets 504 |
 | Session cookie | `__Host-SESSION`: HttpOnly, Secure, SameSite=Strict, Path=/, no Domain. A new session id at sign-in |
-| API calls | `/api/**` is proxied to the services with the person's access token (`TokenRelay`), refreshed when it expires; the session cookie is removed. Signed-out callers get 401, never a redirect |
+| API calls | `/api/**` is proxied to the services with a destination-specific token exchanged after session refresh; the session cookie is removed. Signed-out callers get 401, never a redirect |
 | Live updates | `/api/realtime/**` is proxied to the product's real-time gateway (`REALTIME_URL`, `template-realtime`) as the person, rewritten to its `/api/v1/...`: `/api/realtime/stream?channels=orders` streams Server-Sent Events straight through. The gateway ends a stream when the relayed token expires; the browser's `EventSource` reconnects here and gets a refreshed token |
-| The agent | `/api/agent/**` is proxied to the product's agent (`AGENT_URL`, `template-agent`) like the API: the person's token relayed, `/api/agent` stripped. Its conversations' replies (Server-Sent Events) stream straight through, unbuffered and without a response timeout; writes need the CSRF token like any other |
+| The agent | `/api/agent/**` is proxied to the product's agent (`AGENT_URL`, `template-agent`) like the API: the person's agent-only token, `/api/agent` stripped. Its conversations' replies (Server-Sent Events) stream straight through, unbuffered and without a response timeout; writes need the CSRF token like any other |
 | Pages | Everything else is proxied to the web component, without cookies. One origin: no CORS |
 | Cross-site writes | Refused three ways: SameSite=Strict, a CSRF token (`XSRF-TOKEN` cookie → `X-XSRF-TOKEN` header) on every write, and an Origin check (`BFF_ORIGINS`) |
 | Sign-out | `POST /auth/logout` ends the session here and answers `{"redirect": ...}`: the web app navigates there to end the Keycloak session too (RP-initiated logout) |
-| Mobile apps | `/mobile/api/**`: the app's own bearer token (it is a public client: PKCE, no secret), checked here for issuer, expiry and audience (`BFF_MOBILE_AUDIENCE`), then passed on with `/mobile` stripped. No session and no cookies, so no CSRF. Versions older than `BFF_MOBILE_MIN_VERSION` get 426 and the app asks the person to update |
+| Mobile apps | `/mobile/api/**`: the app's own bearer token (it is a public client: PKCE, no secret), checked here for issuer, expiry and audience (`BFF_MOBILE_AUDIENCE`), then exchanged for the API with `/mobile` stripped. No session and no cookies, so no CSRF. Versions older than `BFF_MOBILE_MIN_VERSION` get 426 and the app asks the person to update |
 | Gradual releases | `POST /flag-cohorts` (web: session and CSRF token) and `POST /mobile/flag-cohorts` (mobile: bearer token) take the apps' per-flag counts and product events each minute and log one `valxel.flag_cohorts` line per flag and app a minute (`FlagCohortRelay`). Signed-in people only, once a minute each, at most 120 per side: one person can't swing the SDLC tool's comparison |
 | Headers | HSTS (behind the gateway's TLS, via `X-Forwarded-*`), `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` |
 | Exposure | `workload.yaml`: the only `external` endpoint of the product's web app; health and metrics on the internal management port |
@@ -38,9 +38,7 @@ Mobile app ──(bearer token, X-App-Version)──> BFF /mobile/api/** ──(
   set `window.location` to it to finish signing out at Keycloak.
 - `fetch("/api/...", { headers: { "X-XSRF-TOKEN": <cookie> } })` for writes. No tokens, no CORS.
 - The agent: `POST /api/agent/conversations` (and `/messages`, `/decision`) with the CSRF header;
-  `new EventSource("/api/agent/conversations/<id>/stream?after=<n>")` for the reply. The person's
-  token carries the agent's audience when the design's Access section says this BFF calls the
-  agent: the product's realm then adds it, with the person's permissions for the agent.
+  `new EventSource("/api/agent/conversations/<id>/stream?after=<n>")` for the reply. The agent receives a token for its own audience only.
 
 ## For the mobile apps (`template-mobile`)
 
@@ -154,3 +152,12 @@ slower than main or misses the budget (500 ms, 1 s, under 1% errors). The test r
 `-Dperf.out=<file>`. A BFF has no staging load test (it would need people's sessions); the API's
 staging test and production timings cover the path.
 
+
+## Destination tokens (S31)
+
+Enable standard token exchange for the confidential BFF in the product realm before rollout.
+Set BFF_API_AUDIENCE, BFF_AGENT_AUDIENCE and BFF_REALTIME_AUDIENCE to the approved client IDs
+for the routes used. Each additional API route needs its own DestinationToken setting. Mobile
+sign-in must target the BFF. Browser routes discard caller credentials before session refresh.
+Exchange happens per request, including stream reconnects. Missing configuration, exchange failure,
+a changed subject or a token for another or multiple audiences stops forwarding. No relay fallback.
