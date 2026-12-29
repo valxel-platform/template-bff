@@ -44,6 +44,8 @@ dependencies {
     // Spring Cloud brings Bouncy Castle (spring-security-rsa); versions before 1.85 have critical
     // and high advisories (CVE-2026-8763, CVE-2026-13506). Drop this once Spring Cloud ships 1.85+.
     constraints {
+        // GHSA-9w5v-hq8q-c6h7. Remove once the Cloud BOM selects a patched context.
+        implementation("org.springframework.cloud:spring-cloud-context:5.0.3")
         listOf("bcprov-jdk18on", "bcpkix-jdk18on", "bcutil-jdk18on").forEach { artifact ->
             implementation("org.bouncycastle:$artifact") {
                 version { require("[1.85,2.0)") }
